@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="es-CL">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Instalador | PuertAbierta</title>
+<link rel="icon" href="favicon.png">
+<style>
+  :root { --ink:#17202a; --soft:#4a5560; --bg:#e9f0f5; --card:#fff; --ok:#0b6b4f; --bad:#a32020; --brand:#184b73; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:19px/1.5 system-ui, "Segoe UI", sans-serif; color:var(--ink); background:var(--bg); }
+  main { max-width:44rem; margin:0 auto; padding:1.5rem 1rem 4rem; }
+  h1 { font-size:1.8rem; margin:.2rem 0 .5rem; }
+  .card { background:var(--card); border-radius:16px; padding:1.1rem 1.2rem; margin:1rem 0; box-shadow:0 1px 3px #0002; }
+  .card h2 { font-size:1.2rem; margin:0 0 .4rem; }
+  button, .btn { font:inherit; font-weight:700; background:var(--brand); color:#fff; border:0; border-radius:12px; padding:.8rem 1.2rem; cursor:pointer; min-height:3.2rem; }
+  button:disabled { background:#9aa5af; cursor:not-allowed; }
+  input[type=file] { font:inherit; width:100%; }
+  progress { width:100%; height:1.2rem; }
+  .note { color:var(--soft); font-size:.95rem; }
+  .ok { color:var(--ok); font-weight:700; } .bad { color:var(--bad); font-weight:700; }
+  ol { padding-left:1.3rem; } li { margin:.35rem 0; }
+  #log { white-space:pre-wrap; font:.9rem/1.4 ui-monospace, Consolas, monospace; background:#101820; color:#e8eef3; padding:.8rem; border-radius:10px; min-height:4rem; }
+  .warn { background:#fdf0cf; border:2px solid #b98a00; padding:.7rem 1rem; border-radius:12px; }
+  .warn::before { content:"Aviso: "; font-weight:700; }
+</style>
+</head>
+<body>
+<main>
+  <img src="logo.png" alt="PuertAbierta" style="width:14rem;max-width:100%">
+  <h1>Instalar AbueloOS desde el computador</h1>
+  <p class="note">La app ya viene incluida. Se instala desde tu navegador, por el cable USB.</p>
+
+  <div class="warn" id="support" hidden>
+    Este navegador no permite conectar un celular por USB. Usa <b>Google Chrome</b> o <b>Microsoft Edge</b> en un computador, con la página abierta como <b>https://</b> o <b>http://localhost</b>.
+  </div>
+
+  <section class="card">
+    <h2>1. Prepara el celular</h2>
+    <ol>
+      <li>Ajustes → Acerca del teléfono → toca 7 veces <b>Número de compilación</b>.</li>
+      <li>Ajustes → Opciones de desarrollador → activa <b>Depuración por USB</b>.</li>
+      <li>Conéctalo al computador con un cable que transmita datos.</li>
+      <li>En Windows, cierra cualquier programa que use <code>adb</code> (por ejemplo Android Studio) o <code>adb kill-server</code>.</li>
+    </ol>
+    <p class="note">Si el celular ya tiene la versión oficial de AbueloOS, desinstálala antes: esta versión está firmada con otra clave y Android no deja actualizarla encima.</p>
+  </section>
+
+  <section class="card">
+    <h2>2. Conecta e instala</h2>
+    <p class="note" id="apkInfo">Preparando la app…</p>
+    <p><label><input type="checkbox" id="optLock" checked> Activar el bloqueo (no se abren notificaciones ni Ajustes)</label><br>
+    <label><input type="checkbox" id="optRoles" checked> Dejar AbueloOS como pantalla de inicio y teléfono</label><br>
+    <label><input type="checkbox" id="optPerms" checked> Dar los permisos para que no pregunte nada</label></p>
+    <p><button id="go" disabled>Conectar el celular e instalar</button></p>
+    <progress id="bar" value="0" max="1" hidden></progress>
+    <p id="status" aria-live="polite"></p>
+    <div id="log" aria-label="Detalle"></div>
+  </section>
+
+  <section class="card">
+    <h2>3. Al terminar</h2>
+    <ol>
+      <li>Abre AbueloOS y elígelo como pantalla de inicio cuando Android lo pregunte («Siempre»).</li>
+      <li>Mantén pulsada la hora durante 4 segundos para entrar al panel y configurar contactos, medicinas y las apps del inicio. El botón de emergencia se activa en <b>Funciones</b>.</li>
+      <li>Si algo del bloqueo no quedó activo, el panel lo avisa arriba y tiene un botón para activarlo.</li>
+      <li>Desconecta el cable y <b>desactiva la Depuración por USB</b> en Opciones de desarrollador.</li>
+    </ol>
+  </section>
+</main>
+
+<script src="adb.js"></script>
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const log = (t) => { $("log").textContent += t + "\n"; };
+  const say = (t, cls) => { const s = $("status"); s.textContent = t; s.className = cls || ""; };
+  let file = null;
+
+  if (!("usb" in navigator)) $("support").hidden = false;
+
+  // La app viaja junto a esta página: se descarga sola al abrirla.
+  (async () => {
+    try {
+      const r = await fetch("abueloos.apk", { cache: "no-cache" });
+      if (!r.ok) throw new Error(r.status);
+      file = await r.blob();
+      $("apkInfo").textContent = "App lista para instalar (" + (file.size / 1048576).toFixed(1) + " MB).";
+      $("go").disabled = !("usb" in navigator);
+    } catch (e) {
+      $("apkInfo").textContent = "No se pudo cargar la app. Revisa tu internet y recarga la página.";
+      $("apkInfo").className = "bad";
+    }
+  })();
+
+  $("go").addEventListener("click", async () => {
+    const A = window.AbueloInstaller;
+    $("log").textContent = "";
+    $("go").disabled = true;
+    $("bar").hidden = true;
+    try {
+      say("Elige tu celular en la ventana del navegador…");
+      const adb = await A.connect();
+      say("Mira la pantalla del celular: acepta «¿Permitir la depuración por USB?».");
+      const d = await A.info(adb);
+      log("Celular: " + d.model + " · Android " + d.android + " (nivel " + d.sdk + ")");
+      if (d.sdk && d.sdk < 28) throw new Error("Este celular es muy antiguo: AbueloOS pide Android 9 o superior.");
+      const n = await A.accountsCount(adb).catch(() => null);
+      if (n !== null) log("Cuentas en el celular: " + n + (n > 0 ? " (no habrá bloqueo total)" : ""));
+      say("Copiando la app al celular…");
+      $("bar").hidden = false;
+      const out = await A.install(adb, file, (p) => { $("bar").value = p; });
+      log("Resultado: " + out);
+      if (!/Success/i.test(out)) throw new Error(out || "Android rechazó la instalación.");
+      if ($("optPerms").checked) {
+        say("Dando permisos…");
+        const n = await A.grantPermissions(adb).catch(() => 0);
+        log("Permisos dados: " + n);
+      }
+      if ($("optRoles").checked) {
+        say("Dejando AbueloOS como inicio y teléfono…");
+        const r = await A.setRoles(adb).catch((e) => ["no se pudo: " + e.message]);
+        log(r.join("\n"));
+      }
+      if ($("optLock").checked) {
+        say("Activando el bloqueo…");
+        const ok = await A.enableLock(adb).catch(() => false);
+        log(ok ? "Bloqueo activado." : "No se pudo activar el bloqueo solo: actívalo en Ajustes > Accesibilidad > Bloqueo de AbueloOS.");
+      }
+      await A.openApp(adb).catch(() => {});
+      say("Listo. AbueloOS quedó instalado.", "ok");
+    } catch (err) {
+      const m = String(err && err.message || err);
+      const text = m === "NO_DEVICE" ? "No elegiste ningún celular."
+        : m === "WEBUSB_NO" ? "Este navegador no permite USB. Usa Chrome o Edge."
+        : /INSTALL_FAILED_UPDATE_INCOMPATIBLE|signatures do not match/i.test(m)
+          ? "El celular ya tiene AbueloOS con otra firma. Desinstálalo primero."
+        : /claimed|Access denied|LIBUSB|busy/i.test(m)
+          ? "Otro programa está usando el celular. Cierra adb o Android Studio y prueba de nuevo."
+        : m;
+      log("Error: " + m);
+      say(text, "bad");
+    } finally {
+      $("go").disabled = !file;
+    }
+  });
+})();
+</script>
+</body>
+</html>
